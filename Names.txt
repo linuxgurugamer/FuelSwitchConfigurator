@@ -1,0 +1,9 @@
+Guru's EveryFlavorFuelSwitch?
+
+BatonSwitch--Part Particular Fuel switching. 
+SwitchingStation 
+SwitchYard also works
+Operator: Switching calls to fuel switches
+Operator fits your kind of brand. And its a pretty good description.
+SwitchOperator 
+Guru's SwitchOperator works best. your mod literally flips the switches.
