@@ -42,13 +42,93 @@ namespace FuelSwitchConfigurator
         {
             public string Name="Tank";
             public string ImportedDisplayName;
+            public string MassAdjustment = "", CostAdjustment = "";
             public List<Fuel> Fuels=new List<Fuel>();
             public ConfigNode OriginalSubtype, OriginalTank;
             public int OriginalIndex = -1;
+            public int MetadataIndex = -1;
             public double B9Volume;
             public double OriginalCapacityLiters;
             public string[] OriginalResourceNames;
+            public Setup MemberwiseCloneForEditor() { return (Setup)MemberwiseClone(); }
 
+        }
+        // History stores editable values, with immutable imported metadata shared between snapshots.
+        class EditState
+        {
+            public List<Setup> Setups;
+            public int Tab;
+            public bool Stock, B9, FS, IFS, DropIn, Ignore, Replace, DefaultChanged;
+            public string PatchName, Fingerprint, ConfigPartName, OriginalConfig, ImportProblem, VolumeProblem;
+            public bool External, VerifiedCosmetic;
+            public ConfigNode Imported;
+            public string[] ReplacementProblems, RestrictedProblems, ConversionProblems, OriginalResources;
+            public int SourceIndex, OriginalSetupCount;
+            public double OriginalMass, OriginalCost, ModelVolume, TankVolume;
+        }
+        readonly Stack<EditState> undo = new Stack<EditState>(), redo = new Stack<EditState>();
+        bool historyRestored, defaultChanged, externalImport;
+        string originalConfig = "", importPath = "";
+        enum EditorPane { Part, Switchers, Preview, Comparison, Generate }
+        EditorPane activePane = EditorPane.Part, requestedPane = EditorPane.Part;
+        static readonly string[] PaneNames = { "Part", "Switchers", "Preview", "Comparison", "Generate" };
+        int previewFormat;
+        Vector2 originalScroll;
+        readonly Dictionary<int, string> previewSections = new Dictionary<int, string>();
+        static Setup CloneSetup(Setup x)
+        {
+            var copy = x.MemberwiseCloneForEditor();
+            copy.Fuels = x.Fuels.Select(f => new Fuel(f.Name, f.Capacity, f.Fill)).ToList();
+            return copy;
+        }
+        EditState CaptureEdit()
+        {
+            var state = new EditState { Setups = setups.Select(CloneSetup).ToList(), Tab = tab,
+                Stock = stock, B9 = b9, FS = fs, IFS = ifs, DropIn = dropInConfig, Ignore = ignoreUnsupported,
+                Replace = replaceExisting, DefaultChanged = defaultChanged, PatchName = patchName,
+                External = externalImport, VerifiedCosmetic = verifiedCosmeticB9, Imported = imported,
+                ConfigPartName = configPartName, OriginalConfig = originalConfig, ImportProblem = importProblem, VolumeProblem = volumeProblem,
+                ReplacementProblems = replacementProblems.ToArray(), RestrictedProblems = restrictedProblems.ToArray(), ConversionProblems = conversionProblems.ToArray(),
+                OriginalResources = originalResources.ToArray(), SourceIndex = sourceIndex, OriginalSetupCount = originalSetupCount,
+                OriginalMass = originalPartMass, OriginalCost = originalPartCost, ModelVolume = partVolumeLiters, TankVolume = tankVolumeLiters };
+            var key = new StringBuilder();
+            Action<string> add = v => { v = v ?? ""; key.Append(v.Length).Append(':').Append(v); };
+            add(stock + ":" + b9 + ":" + fs + ":" + ifs + ":" + dropInConfig + ":" + ignoreUnsupported + ":" + replaceExisting + ":" + defaultChanged);
+            add(patchName); add(configPartName); add(externalImport.ToString()); add(originalConfig);
+            foreach (var x in setups)
+            {
+                add("setup"); add(x.Name); add(x.OriginalIndex.ToString()); add(x.MetadataIndex.ToString()); add(x.MassAdjustment); add(x.CostAdjustment);
+                foreach (var f in x.Fuels) { add("fuel"); add(f.Name); add(f.Capacity); add(f.Fill); }
+            }
+            state.Fingerprint = key.ToString();
+            return state;
+        }
+        void RestoreEdit(EditState state)
+        {
+            setups.Clear(); setups.AddRange(state.Setups.Select(CloneSetup)); tab = Math.Max(0, Math.Min(state.Tab, setups.Count - 1));
+            stock = state.Stock; b9 = state.B9; fs = state.FS; ifs = state.IFS; dropInConfig = state.DropIn;
+            ignoreUnsupported = state.Ignore; replaceExisting = state.Replace; defaultChanged = state.DefaultChanged; patchName = state.PatchName;
+            externalImport = state.External; verifiedCosmeticB9 = state.VerifiedCosmetic; imported = state.Imported;
+            configPartName = state.ConfigPartName; originalConfig = state.OriginalConfig; importProblem = state.ImportProblem; volumeProblem = state.VolumeProblem;
+            replacementProblems.Clear(); replacementProblems.AddRange(state.ReplacementProblems);
+            restrictedProblems.Clear(); restrictedProblems.AddRange(state.RestrictedProblems);
+            conversionProblems.Clear(); conversionProblems.AddRange(state.ConversionProblems);
+            originalResources.Clear(); foreach (string resource in state.OriginalResources) originalResources.Add(resource);
+            sourceIndex = state.SourceIndex; originalSetupCount = state.OriginalSetupCount;
+            originalPartMass = state.OriginalMass; originalPartCost = state.OriginalCost; partVolumeLiters = state.ModelVolume; tankVolumeLiters = state.TankVolume;
+            pickingRatio = pickingResources = false; pickerSetup = ratioSetup = null; selectedRatio = null; GUI.FocusControl(null); historyRestored = true; preview = ""; previewSections.Clear();
+        }
+        void MoveSetup(int destination)
+        {
+            if (RestrictedEdit || destination < 0 || destination >= setups.Count) return;
+            var selected = setups[tab]; setups.RemoveAt(tab); setups.Insert(destination, selected); tab = destination;
+            defaultChanged = true;
+        }
+        void DuplicateSetup()
+        {
+            var x = CloneSetup(setups[tab]); string stem = x.Name + " Copy"; x.Name = stem;
+            int i = 2; while (setups.Any(y => string.Equals(y.Name, x.Name, StringComparison.OrdinalIgnoreCase))) x.Name = stem + " " + i++;
+            x.OriginalIndex = -1; setups.Insert(tab + 1, x); tab++;
         }
         readonly List<Setup> setups=new List<Setup>();
         ConfigNode imported;
@@ -71,7 +151,7 @@ namespace FuelSwitchConfigurator
             get { return HasListMassCost && b9 && !stock && !fs && !ifs &&
                 restrictedProblems.Count == 0 && conversionProblems.Count == 0 && replacementProblems.Count == 0 && importProblem.Length == 0; }
         }
-        bool RestrictedEdit { get { return !ignoreUnsupported && (HasListMassCost || restrictedProblems.Count > 0 || conversionProblems.Count > 0 || replacementProblems.Count > 0 || importProblem.Length > 0); } }
+        bool RestrictedEdit { get { return !ignoreUnsupported && (restrictedProblems.Count > 0 || conversionProblems.Count > 0 || replacementProblems.Count > 0 || importProblem.Length > 0); } }
         bool RestrictedOutput { get { return imported != null && RestrictedEdit && !CanConvertListToB9; } }
         void RestrictEditing(string reason)
         {
@@ -279,13 +359,52 @@ namespace FuelSwitchConfigurator
             visible = true;
         }
 
+        bool clearRequested;
+        bool resetFocus;
+
+        void ClearConfiguration()
+        {
+            // Discard the editing session, not saved files or persistent preferences.
+            clearRequested = false;
+            resetFocus = true;
+            part = null;
+            imported = null;
+            externalImport = false;
+            configPartName = null;
+            patchName = originalConfig = importPath = "";
+            setups.Clear();
+            tab = 0;
+            originalResources.Clear();
+            replacementProblems.Clear(); restrictedProblems.Clear(); conversionProblems.Clear();
+            importProblem = volumeProblem = "";
+            originalPartMass = originalPartCost = double.NaN;
+            originalSetupCount = sourceIndex = 0;
+            partVolumeLiters = tankVolumeLiters = 0;
+            stock = b9 = fs = ifs = true;
+            dropInConfig = ignoreUnsupported = replaceExisting = defaultChanged = verifiedCosmeticB9 = false;
+            choosing = pickingResources = pickingRatio = false;
+            pickerSetup = ratioSetup = null;
+            selectedRatio = null;
+            selectedResources.Clear();
+            availableResources = new string[0];
+            resourceSearch = ratioSearch = "";
+            scroll = setupScroll = previewScroll = originalScroll = issueScroll = pickerScroll = ratioScroll = Vector2.zero;
+            preview = "";
+            previewSections.Clear();
+            previewFormat = 0;
+            SetStatus("", false);
+            activePane = requestedPane = EditorPane.Part;
+            undo.Clear(); redo.Clear();
+            historyRestored = true; // Do not recreate an undo entry for Clear or Close.
+            generatedThisEvent = false;
+            // Preserve the existing selection-click release guard until the click is safe.
+            RefreshEditorLock();
+        }
+
         void HideWindow()
         {
             visible = false;
-            choosing = false;
-            pickingResources = false;
-            pickingRatio = false;
-            RefreshEditorLock();
+            ClearConfiguration();
         }
 
         void OnDestroy()
@@ -346,6 +465,7 @@ namespace FuelSwitchConfigurator
         void Select(Part p)
         {
             part=p;
+            undo.Clear(); redo.Clear(); defaultChanged = externalImport = false; originalConfig = ""; previewSections.Clear();
             choosing=false;
             pickingResources = false;
             pickingRatio = false;
@@ -356,7 +476,8 @@ namespace FuelSwitchConfigurator
             configPartName=p.partInfo.name;
             imported=null;
             ignoreUnsupported = false;
-            originalPartMass = originalPartCost = double.NaN;
+            originalPartMass = p.partInfo.partPrefab != null ? p.partInfo.partPrefab.mass : p.mass;
+            originalPartCost = p.partInfo.cost;
             originalSetupCount = 0;
             verifiedCosmeticB9 = false;
             replaceExisting=false;
@@ -515,11 +636,12 @@ namespace FuelSwitchConfigurator
                 return;
             }
             configPartName = parts[0].GetValue("name");
-            originalPartMass = Number(parts[0], "mass", double.NaN);
-            originalPartCost = Number(parts[0], "cost", double.NaN);
+            originalPartMass = Number(parts[0], "mass", originalPartMass);
+            originalPartCost = Number(parts[0], "cost", originalPartCost);
             var modules = parts[0].GetNodes("MODULE");
             if (ExistingGeneratedPatch()) RestrictReplacement("Existing generated patch must be removed before replacement and KSP restarted");
             var candidates = modules.Where(m => IsResourceSwitcher(m, tankDefs)).ToArray();
+            originalConfig = OriginalFuelConfig(parts[0], candidates, tankDefs);
             verifiedCosmeticB9 = root != null &&
                 modules.Any(m => m.GetValue("name") == "ModuleB9PartSwitch") &&
                 !candidates.Any(m => m.GetValue("name") == "ModuleB9PartSwitch");
@@ -569,6 +691,7 @@ namespace FuelSwitchConfigurator
                 setups[i].OriginalResourceNames = setups[i].Fuels.Select(f => f.Name).ToArray();
             }
             originalSetupCount = setups.Count;
+            LoadMassCost();
             SetStatus("Imported " + setups.Count + " configurations from " + candidates.Length + " fuel switch module(s).", false);
         }
 
@@ -612,7 +735,7 @@ namespace FuelSwitchConfigurator
                             if (!new[] { "name", "title", "tankType", "volumeAdded", "volumeMultiplier", "descriptionSummary", "descriptionDetail", "primaryColor", "secondaryColor", "addedMass", "addedCost", "percentFilled", "resourcesTweakable", "upgradeRequired", "defaultSubtypePriority" }.Contains(value.name))
                                 RestrictEditing(context + "unsupported setting " + value.name);
                         foreach (string key in new[] { "addedMass", "addedCost", "upgradeRequired", "resourcesTweakable" })
-                            if (t.HasValue(key) && ((key != "addedMass" && key != "addedCost") || NonZero(t, key)))
+                            if (t.HasValue(key) && key != "addedMass" && key != "addedCost")
                                 RestrictConversion(context + key + " cannot be preserved in another switcher.");
                         if (t.HasNode("RESOURCE")) throw new Exception("B9 subtype resource overrides require a dedicated importer.");
                         string tank=t.GetValue("tankType")??"Structural";
@@ -622,6 +745,7 @@ namespace FuelSwitchConfigurator
                             Name=ImportLabel(t.GetValue("title")??t.GetValue("name"), "Tank"),
                             OriginalSubtype = t,
                             OriginalIndex = index,
+                            MetadataIndex = index,
                             B9Volume = Number(imported,"baseVolume",0)*Number(t,"volumeMultiplier",1)+Number(t,"volumeAdded",0)
                         };
                         if(tank!="Structural")
@@ -634,8 +758,7 @@ namespace FuelSwitchConfigurator
                                     RestrictEditing("B9 tank " + tank + ": unsupported setting " + value.name);
                             foreach (ConfigNode child in d.nodes)
                                 if (child.name != "RESOURCE") RestrictEditing("B9 tank " + tank + ": unsupported node " + child.name);
-                            foreach (string key in new[] { "tankMass", "tankCost" })
-                                if (NonZero(d, key)) RestrictConversion("B9 tank " + tank + ": " + key + " cannot be preserved in another switcher.");
+                            // Tank-type mass/cost coefficients are converted at nominal B9 volume.
                             double volume=setup.B9Volume;
                             if (!(volume > 0)) throw new Exception("B9 tank has no positive base volume.");
                             foreach(var r in d.GetNodes("RESOURCE"))
@@ -686,7 +809,8 @@ namespace FuelSwitchConfigurator
                         var setup=new Setup
                         {
                             Name=ImportLabel(labels.Length==names.Length?labels[i]:null, string.Join(" + ", Split(names[i], ','))),
-                            OriginalIndex = i
+                            OriginalIndex = i,
+                            MetadataIndex = i
                         };
                         if (i >= amounts.Length || (initial != null && i >= initial.Length))
                             throw new Exception("Missing capacity or initial amount list.");
@@ -723,6 +847,10 @@ namespace FuelSwitchConfigurator
             // Apply the same skin throughout a layout/repaint cycle and to both windows.
             if (Event.current.type == EventType.Layout)
                 drawWithStockSkin = useStockSkin;
+            if (clearRequested && Event.current.type == EventType.Layout)
+                ClearConfiguration();
+            EditState before = CaptureEdit();
+            historyRestored = false;
             GUISkin previousSkin = GUI.skin;
             try
             {
@@ -742,6 +870,17 @@ namespace FuelSwitchConfigurator
             finally
             {
                 GUI.skin = previousSkin;
+                if (before != null && !historyRestored && before.Fingerprint != CaptureEdit().Fingerprint)
+                {
+                    undo.Push(before); redo.Clear();
+                    if (undo.Count > 100)
+                    {
+                        var recent = undo.Take(100).Reverse().ToArray(); undo.Clear(); foreach (var state in recent) undo.Push(state);
+                    }
+                    // Keep the preview if this event generated it; ordinary edits invalidate it.
+                    if (!generatedThisEvent) { preview = ""; previewSections.Clear(); }
+                }
+                generatedThisEvent = false;
             }
             RefreshEditorLock();
         }
@@ -780,21 +919,87 @@ namespace FuelSwitchConfigurator
             else GUILayout.Label(error);
         }
 
+        bool HasConfiguration { get { return part != null || externalImport; } }
+
         void Draw(int id)
         {
             bool oldEnabled = GUI.enabled;
             GUI.enabled = oldEnabled && !pickingResources && !pickingRatio;
+            // Change the control tree only at Layout, not during the tab button's input event.
+            if (Event.current.type == EventType.Layout)
+            {
+                if (resetFocus)
+                {
+                    GUI.FocusControl(null);
+                    resetFocus = false;
+                }
+                if (!HasConfiguration) requestedPane = EditorPane.Part;
+                if (activePane != requestedPane)
+                {
+                    activePane = requestedPane;
+                    choosing = false;
+                    RefreshEditorLock();
+                    GUI.FocusControl(null);
+                    if (activePane == EditorPane.Preview || activePane == EditorPane.Comparison)
+                        Run(false);
+                }
+            }
             GUILayout.BeginHorizontal();
-            GUILayout.Label(part == null ? "No part selected" : part.partInfo.title + " (" + part.partInfo.name + ")");
+            for (int i = 0; i < PaneNames.Length; i++)
+            {
+                GUI.enabled = oldEnabled && !pickingResources && !pickingRatio && (i == 0 || HasConfiguration);
+                if (GUILayout.Toggle((int)activePane == i, PaneNames[i], GUI.skin.button) && (int)activePane != i)
+                {
+                    requestedPane = (EditorPane)i;
+                    choosing = false;
+                    RefreshEditorLock();
+                }
+            }
+            GUI.enabled = oldEnabled && !pickingResources && !pickingRatio;
+            if (GUILayout.Button("Clear", GUILayout.Width(70)))
+                clearRequested = true; // Apply on the next Layout to avoid changing the control tree mid-event.
+            bool closeRequested = GUILayout.Button("Close", GUILayout.Width(70));
+            GUILayout.EndHorizontal();
+            if (activePane == EditorPane.Part || activePane == EditorPane.Switchers)
+                DrawHistory(oldEnabled);
+            switch (activePane)
+            {
+                case EditorPane.Part: DrawPartPane(oldEnabled); break;
+                case EditorPane.Switchers: if (HasConfiguration) DrawSwitchersPane(oldEnabled); break;
+                case EditorPane.Preview: if (HasConfiguration) DrawPreview(false); break;
+                case EditorPane.Comparison: if (HasConfiguration) DrawPreview(true); break;
+                case EditorPane.Generate: if (HasConfiguration) DrawGeneratePane(); break;
+            }
+            if (activePane != EditorPane.Preview && activePane != EditorPane.Comparison) DrawStatus();
+            if (!pickingResources && !pickingRatio) GUI.DragWindow();
+            GUI.enabled = oldEnabled;
+            if (closeRequested)
+            {
+                HideWindow();
+                if (toolbarControl != null) toolbarControl.SetFalse(false);
+            }
+        }
+
+        void DrawHistory(bool oldEnabled)
+        {
+            // Import and history are available even when no craft part is selected.
+            GUILayout.BeginHorizontal();
+            GUI.enabled = oldEnabled && !pickingResources && !pickingRatio && undo.Count > 0;
+            if (GUILayout.Button("Undo")) { redo.Push(CaptureEdit()); RestoreEdit(undo.Pop()); }
+            GUI.enabled = oldEnabled && !pickingResources && !pickingRatio && redo.Count > 0;
+            if (GUILayout.Button("Redo")) { undo.Push(CaptureEdit()); RestoreEdit(redo.Pop()); }
+            GUI.enabled = oldEnabled && !pickingResources && !pickingRatio;
+            GUILayout.EndHorizontal();
+        }
+
+        void DrawPartPane(bool oldEnabled)
+        {
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(externalImport ? "External config (" + configPartName + ")" : part == null ? "No part selected" : part.partInfo.title + " (" + part.partInfo.name + ")");
             if (GUILayout.Button(choosing ? "Cancel part selection" : "Select part"))
             {
                 choosing = !choosing;
                 RefreshEditorLock();
-            }
-            if(GUILayout.Button("Close",GUILayout.Width(70)))
-            {
-                HideWindow();
-                if (toolbarControl != null) toolbarControl.SetFalse(false);
             }
             GUILayout.EndHorizontal();
             bool selectedSkin = GUILayout.Toggle(useStockSkin, "Use stock KSP skin (off = alternate)");
@@ -805,16 +1010,20 @@ namespace FuelSwitchConfigurator
                 PlayerPrefs.Save();
             }
             if (choosing) GUILayout.Label("Click a craft part to configure it without moving it.");
-            if(part!=null)
+            DrawExternalImport();
+            if (part != null || externalImport)
             {
                 bool oldDropInConfig = dropInConfig;
                 GUILayout.BeginHorizontal();
 
+                GUI.enabled = oldEnabled && !pickingResources && !pickingRatio && !externalImport;
                 dropInConfig = !GUILayout.Toggle(!dropInConfig, "");
                 GUILayout.Label("Patch");
                 GUILayout.Space(40);
                 dropInConfig = GUILayout.Toggle(dropInConfig, "");
                 GUILayout.Label("Drop-in config");
+                GUI.enabled = oldEnabled && !pickingResources && !pickingRatio;
+                if (externalImport) dropInConfig = true;
 
                 if (dropInConfig != oldDropInConfig)
                 {
@@ -866,121 +1075,288 @@ namespace FuelSwitchConfigurator
                     foreach (string issue in issues) DrawWarning(issue);
                     GUILayout.EndScrollView();
                 }
+                if (defaultChanged && (fs || ifs) && imported != null) DrawWarning("Reordering list switchers may change saved craft setup indices. Back up craft and saves.");
                 if (HasListMassCost && !ignoreUnsupported)
-                    GUILayout.Label("Imported tank mass/cost: preserved in original switcher; B9-only conversion is supported when no other restrictions apply.");
+                    GUILayout.Label("Imported tank mass/cost: editable adjustments use the original mass/cost baseline.");
                 if (RestrictedEdit)
-                    GUILayout.Label("Restricted editing: existing setup names, capacities and fill values only. Setup and resource lists are locked.");
-                if (!dropInConfig && imported != null && replacementProblems.Count == 0 && importProblem.Length == 0)
-                    replaceExisting = GUILayout.Toggle(replaceExisting, RestrictedOutput || EditB9 ? "Edit imported fuel switcher in place (required to save changes)" : "Replace imported fuel switcher (required to save changes)");
-                GUILayout.BeginHorizontal();
-                GUI.enabled = oldEnabled && !pickingResources && !pickingRatio && !RestrictedEdit;
-                if (GUILayout.Button("Add setup"))
-                {
-                    int number = 1;
-                    while (setups.Any(x => string.Equals(x.Name, "Tank" + number, StringComparison.OrdinalIgnoreCase))) number++;
-                    setups.Add(new Setup { Name = "Tank" + number });
-                    tab = setups.Count - 1;
-                }
-                GUI.enabled = oldEnabled && !pickingResources && !pickingRatio && setups.Count > 1 && !RestrictedEdit;
-                if (GUILayout.Button("Remove setup"))
-                {
-                    setups.RemoveAt(tab);
-                    tab = Math.Max(0, tab - 1);
-                }
-                GUI.enabled = oldEnabled && !pickingResources && !pickingRatio;
-                GUILayout.EndHorizontal();
-                var current = setups[tab];
-                double used = UsedVolume(current);
-                GUILayout.Label(string.Format(CultureInfo.InvariantCulture,
-                    "Model bounds: {0:N1} L | Tank limit: {1:N1} L | Used: {2:N1} L | Free: {3:N1} L",
-                    partVolumeLiters, SetupLimit(current), used, Math.Max(0, SetupLimit(current) - used)));
-                if (volumeProblem != "") DrawWarning(volumeProblem);
-                if (used > SetupLimit(current)) DrawWarning("Setup exceeds capacity; reduce resource volumes before saving.");
-
-                GUILayout.BeginHorizontal();
-                GUILayout.BeginVertical(GUILayout.Width((rect.width - 32f) / 3f));
-                GUILayout.Label("Setups");
-                setupScroll = GUILayout.BeginScrollView(setupScroll, GUILayout.Height(220));
-                for (int i = 0; i < setups.Count; i++)
-                {
-                    if (GUILayout.Toggle(tab == i, setups[i].Name, GUI.skin.button) && tab != i)
-                    {
-                        tab = i;
-                        scroll = Vector2.zero;
-                        GUI.FocusControl(null);
-                    }
-                }
-                GUILayout.EndScrollView();
-                GUILayout.EndVertical();
-
-                current = setups[tab];
-                GUILayout.BeginVertical(GUILayout.ExpandWidth(true));
-                GUILayout.BeginHorizontal();
-                GUILayout.Label("Setup name", GUILayout.Width(90));
-                current.Name = GUILayout.TextField(current.Name);
-                GUILayout.EndHorizontal();
-                GUILayout.BeginHorizontal();
-                GUILayout.Label("Resource", GUILayout.ExpandWidth(true));
-                GUILayout.Label("Volume (units)", GUILayout.Width(110));
-                GUILayout.Label("Fill %", GUILayout.Width(65));
-                GUILayout.Space(16);
-                GUILayout.EndHorizontal();
-                scroll = GUILayout.BeginScrollView(scroll, false, true, GUILayout.Height(190));
-                foreach (var f in current.Fuels)
-                {
-                    GUILayout.BeginHorizontal();
-                    GUILayout.Label(f.Name, GUILayout.ExpandWidth(true));
-                    EditCapacity(current, f);
-                    f.Fill = GUILayout.TextField(f.Fill, GUILayout.Width(65));
-                    GUILayout.EndHorizontal();
-                }
-                GUILayout.EndScrollView();
-                GUI.enabled = oldEnabled && !pickingResources && !pickingRatio && !RestrictedEdit;
-                if (GUILayout.Button(current.Fuels.Count == 0 ? "Add Resources" : "Change Resources"))
-                    OpenResourcePicker(current);
-                GUI.enabled = oldEnabled && !pickingResources && !pickingRatio && !RestrictedEdit;
-                if (GUILayout.Button("Apply tank ratio..."))
-                {
-                    choosing = false;
-                    SetStatus("", false);
-                    ratioSetup = current;
-                    selectedRatio = null;
-                    ratioSearch = "";
-                    ratioScroll = Vector2.zero;
-                    pickingRatio = true;
-                    RefreshEditorLock();
-                }
-                GUI.enabled = oldEnabled && !pickingResources && !pickingRatio;
-                if (!RatioScanner.IsReady) DrawWarning("Engine ratio scan unavailable or not yet complete.");
-                GUILayout.EndVertical();
-                GUILayout.EndHorizontal();
-                GUILayout.BeginHorizontal();
-                if(GUILayout.Button("Generate preview"))Run(false);
-                if(GUILayout.Button(dropInConfig ? "Save drop-in config" : "Save ModuleManager patch"))Run(true);
-                GUILayout.EndHorizontal();
-                DrawStatus();
-                previewScroll=GUILayout.BeginScrollView(previewScroll,GUILayout.Height(160));
-                GUILayout.TextArea(preview);
-                GUILayout.EndScrollView();
-                GUILayout.Label(dropInConfig ? "Drop-in files are saved outside GameData for manual integration." : "Saved patches apply after restarting KSP; current craft is not modified.");
-                GUI.enabled = oldEnabled && !pickingResources && !pickingRatio && !string.IsNullOrWhiteSpace(preview);
-                if (GUILayout.Button("Copy config to clipboard"))
-                {
-                    // Regenerate so edits made after the last preview are included.
-                    Run(false);
-                    if (!string.IsNullOrWhiteSpace(preview))
-                    {
-                        GUIUtility.systemCopyBuffer = preview;
-                        SetStatus("Config copied to clipboard.", false);
-                    }
-                }
-                GUI.enabled = oldEnabled && !pickingResources && !pickingRatio;
+                    GUILayout.Label("Restricted editing: existing names, capacities, fill and mass/cost values only. Setup and resource lists are locked.");
+                DrawReplacementConfirmation();
             }
-            if (part == null) DrawStatus();
-            if (!pickingResources && !pickingRatio) GUI.DragWindow();
-            GUI.enabled = oldEnabled;
         }
 
+        void DrawReplacementConfirmation()
+        {
+            if (!dropInConfig && imported != null && replacementProblems.Count == 0 && importProblem.Length == 0)
+                replaceExisting = GUILayout.Toggle(replaceExisting, RestrictedOutput || EditB9 ? "Edit imported fuel switcher in place (required to save changes)" : "Replace imported fuel switcher (required to save changes)");
+        }
+
+        void DrawSwitchersPane(bool oldEnabled)
+        {
+            GUILayout.BeginHorizontal();
+            GUI.enabled = oldEnabled && !pickingResources && !pickingRatio && !RestrictedEdit;
+            if (GUILayout.Button("Add setup"))
+            {
+                int number = 1;
+                while (setups.Any(x => string.Equals(x.Name, "Tank" + number, StringComparison.OrdinalIgnoreCase))) number++;
+                setups.Add(new Setup { Name = "Tank" + number });
+                tab = setups.Count - 1;
+            }
+            if (GUILayout.Button("Duplicate setup")) DuplicateSetup();
+            GUI.enabled = oldEnabled && !pickingResources && !pickingRatio && setups.Count > 1 && !RestrictedEdit;
+            if (GUILayout.Button("Remove setup"))
+            {
+                if (tab == 0) defaultChanged = true;
+                setups.RemoveAt(tab);
+                tab = Math.Max(0, tab - 1);
+            }
+            GUI.enabled = oldEnabled && !pickingResources && !pickingRatio;
+            GUILayout.EndHorizontal();
+            var current = setups[tab];
+            double used = UsedVolume(current);
+            GUILayout.Label(string.Format(CultureInfo.InvariantCulture,
+                "Model bounds: {0:N1} L | Tank limit: {1:N1} L | Used: {2:N1} L | Free: {3:N1} L",
+                partVolumeLiters, SetupLimit(current), used, Math.Max(0, SetupLimit(current) - used)));
+            if (volumeProblem != "") DrawWarning(volumeProblem);
+            if (used > SetupLimit(current)) DrawWarning("Setup exceeds capacity; reduce resource volumes before saving.");
+
+            GUILayout.BeginHorizontal();
+            GUILayout.BeginVertical(GUILayout.Width((rect.width - 32f) / 3f));
+            GUILayout.Label("Setups (first = stock/list default)");
+            GUILayout.BeginHorizontal();
+            GUI.enabled = oldEnabled && !pickingResources && !pickingRatio && !RestrictedEdit && tab > 0;
+            if (GUILayout.Button("Up")) MoveSetup(tab - 1);
+            GUI.enabled = oldEnabled && !pickingResources && !pickingRatio && !RestrictedEdit && tab < setups.Count - 1;
+            if (GUILayout.Button("Down")) MoveSetup(tab + 1);
+            GUILayout.EndHorizontal();
+            GUI.enabled = oldEnabled && !pickingResources && !pickingRatio && !RestrictedEdit;
+            if (GUILayout.Button("Set as default")) MoveSetup(0);
+            if (EditB9 && !defaultChanged) GUILayout.Label("B9: imported default priority retained.");
+            GUI.enabled = oldEnabled && !pickingResources && !pickingRatio;
+            setupScroll = GUILayout.BeginScrollView(setupScroll, GUILayout.Height(220));
+            for (int i = 0; i < setups.Count; i++)
+            {
+                if (GUILayout.Toggle(tab == i, setups[i].Name, GUI.skin.button) && tab != i)
+                {
+                    tab = i;
+                    scroll = Vector2.zero;
+                    GUI.FocusControl(null);
+                }
+            }
+            GUILayout.EndScrollView();
+            GUILayout.EndVertical();
+
+            current = setups[tab];
+            GUILayout.BeginVertical(GUILayout.ExpandWidth(true));
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Setup name", GUILayout.Width(90));
+            current.Name = GUILayout.TextField(current.Name);
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Dry mass adjustment (t)"); current.MassAdjustment = GUILayout.TextField(current.MassAdjustment, GUILayout.Width(85));
+            GUILayout.Label("Cost adjustment"); current.CostAdjustment = GUILayout.TextField(current.CostAdjustment, GUILayout.Width(85));
+            GUILayout.EndHorizontal();
+            if (current.OriginalTank != null) GUILayout.Label("B9 tank-type mass/cost coefficients are retained separately.");
+            if (stock && (!string.IsNullOrWhiteSpace(current.MassAdjustment) || !string.IsNullOrWhiteSpace(current.CostAdjustment)))
+                GUILayout.Label("Stock fallback uses resources only; switcher adjustments are not included.");
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Fill all")) foreach (var f in current.Fuels) f.Fill = "100";
+            if (GUILayout.Button("Empty all")) foreach (var f in current.Fuels) f.Fill = "0";
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Resource", GUILayout.ExpandWidth(true));
+            GUILayout.Label("Volume (units)", GUILayout.Width(110));
+            GUILayout.Label("Fill %", GUILayout.Width(65));
+            GUILayout.Space(16);
+            GUILayout.EndHorizontal();
+            scroll = GUILayout.BeginScrollView(scroll, false, true, GUILayout.Height(190));
+            foreach (var f in current.Fuels)
+            {
+                GUILayout.BeginHorizontal();
+                GUILayout.Label(f.Name, GUILayout.ExpandWidth(true));
+                EditCapacity(current, f);
+                f.Fill = GUILayout.TextField(f.Fill, GUILayout.Width(65));
+                GUILayout.EndHorizontal();
+            }
+            GUILayout.EndScrollView();
+            GUI.enabled = oldEnabled && !pickingResources && !pickingRatio && !RestrictedEdit;
+            if (GUILayout.Button(current.Fuels.Count == 0 ? "Add Resources" : "Change Resources"))
+                OpenResourcePicker(current);
+            GUI.enabled = oldEnabled && !pickingResources && !pickingRatio && !RestrictedEdit;
+            if (GUILayout.Button("Apply tank ratio..."))
+            {
+                choosing = false;
+                SetStatus("", false);
+                ratioSetup = current;
+                selectedRatio = null;
+                ratioSearch = "";
+                ratioScroll = Vector2.zero;
+                pickingRatio = true;
+                RefreshEditorLock();
+            }
+            GUI.enabled = oldEnabled && !pickingResources && !pickingRatio;
+            if (!RatioScanner.IsReady) DrawWarning("Engine ratio scan unavailable or not yet complete.");
+            GUILayout.EndVertical();
+            GUILayout.EndHorizontal();
+        }
+
+        void DrawGeneratePane()
+        {
+            GUILayout.Label(dropInConfig ? "Drop-in files are saved outside GameData for manual integration." : "Saved patches apply after restarting KSP; current craft is not modified.");
+            GUILayout.Label("Save and copy include all selected output formats, regardless of preview filter.");
+            DrawReplacementConfirmation();
+            if (GUILayout.Button(dropInConfig ? "Save drop-in config" : "Save ModuleManager patch")) Run(true);
+            if (GUILayout.Button("Copy config to clipboard"))
+            {
+                Run(false);
+                if (!string.IsNullOrWhiteSpace(preview))
+                {
+                    GUIUtility.systemCopyBuffer = preview;
+                    SetStatus("Config copied to clipboard.", false);
+                }
+            }
+        }
+
+        void DrawExternalImport()
+        {
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("CFG file path", GUILayout.Width(90)); importPath = GUILayout.TextField(importPath);
+            if (GUILayout.Button("Import file")) ImportExternal(false);
+            if (GUILayout.Button("Import clipboard")) ImportExternal(true);
+            GUILayout.EndHorizontal();
+            if (externalImport) GUILayout.Label("External configuration: drop-in output only. Select an installed part for patch output.");
+        }
+        void ImportExternal(bool clipboard)
+        {
+            string temp = null;
+            try
+            {
+                string path = importPath.Trim().Trim('"');
+                if (clipboard)
+                {
+                    temp = Path.GetTempFileName(); File.WriteAllText(temp, GUIUtility.systemCopyBuffer); path = temp;
+                }
+                ConfigNode root = ConfigNode.Load(path);
+                if (root == null) throw new Exception("Cannot read configuration.");
+                var parts = root.nodes.Cast<ConfigNode>().Where(n => n.name == "PART" || n.name.StartsWith("PART:NEEDS[", StringComparison.Ordinal)).ToArray();
+                if (parts.Length > 1) throw new Exception("Import one PART at a time.");
+                ConfigNode definition = parts.Length == 1 ? parts[0] : root;
+                var modules = definition.nodes.Cast<ConfigNode>().Where(n => n.name == "MODULE" || n.name.StartsWith("MODULE:NEEDS[", StringComparison.Ordinal)).ToArray();
+                var localTanks = root.nodes.Cast<ConfigNode>().Where(n => n.name == "B9_TANK_TYPE" || n.name.StartsWith("B9_TANK_TYPE:NEEDS[", StringComparison.Ordinal)).ToArray();
+                var tanks = localTanks.Concat(GameDatabase.Instance.GetConfigNodes("B9_TANK_TYPE").Where(n => !localTanks.Any(t => t.GetValue("name") == n.GetValue("name")))).ToArray();
+                var candidates = modules.Where(n => IsResourceSwitcher(n, tanks)).ToArray();
+                if (candidates.Length > 1) throw new Exception("Provide a plain CFG with only one resource-switching MODULE.");
+                if (root.nodes.Cast<ConfigNode>().Any(n => n.name.StartsWith("@", StringComparison.Ordinal) || n.name.StartsWith("%", StringComparison.Ordinal)))
+                    throw new Exception("ModuleManager patch operations are not imported; provide a resolved PART or plain MODULE.");
+                if (candidates.Length == 0 && !definition.HasNode("RESOURCE")) throw new Exception("No supported fuel module or stock resources found.");
+                // Parse transactionally. External imports are independent of installed parts.
+                var old = CaptureEdit();
+                try
+                {
+                    setups.Clear(); replacementProblems.Clear(); restrictedProblems.Clear(); conversionProblems.Clear(); importProblem = "";
+                    imported = candidates.FirstOrDefault();
+                    sourceIndex = imported == null ? -1 : Array.IndexOf(modules.Where(n => n.GetValue("name") == imported.GetValue("name")).ToArray(), imported);
+                    configPartName = parts.Length == 1 ? definition.GetValue("name") : (part != null ? part.partInfo.name : "ExternalTank");
+                    if (!Safe(configPartName)) throw new Exception("Invalid or missing PART name.");
+                    originalPartMass = Number(definition, "mass", part != null ? old.OriginalMass : double.NaN);
+                    originalPartCost = Number(definition, "cost", part != null ? old.OriginalCost : double.NaN);
+                    LoadResourceVolumes();
+                    if (imported != null) ImportModule(imported, modules, tanks);
+                    else
+                    {
+                        var setup = new Setup { Name = "Original" };
+                        foreach (ConfigNode node in definition.GetNodes("RESOURCE"))
+                        {
+                            string resource = node.GetValue("name"); double cap = Number(node, "maxAmount", 0), amount = Number(node, "amount", cap);
+                            if (!Safe(resource) || !(cap > 0) || amount < 0 || amount > cap) throw new Exception("Invalid stock resource: " + resource);
+                            setup.Fuels.Add(new Fuel(resource, Fmt(cap), Fmt(100 * amount / cap)));
+                        }
+                        setups.Add(setup);
+                    }
+                    if (setups.Count == 0 || replacementProblems.Count > 0) throw new Exception(string.Join("; ", replacementProblems.ToArray()) + " No complete import available.");
+                    var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    for (int i = 0; i < setups.Count; i++)
+                    {
+                        var x = setups[i]; string name = x.Name; int suffix = 1;
+                        while (!SafeSetupName(name) || !usedNames.Add(name)) name = "Tank" + (i + 1) + "_" + suffix++;
+                        x.Name = x.ImportedDisplayName = name; x.OriginalResourceNames = x.Fuels.Select(f => f.Name).ToArray();
+                        x.OriginalCapacityLiters = UsedVolume(x);
+                    }
+                    originalSetupCount = setups.Count; LoadMassCost();
+                    if (replacementProblems.Count > 0) throw new Exception(string.Join("; ", replacementProblems.ToArray()));
+                    originalResources.Clear(); foreach (var f in setups.SelectMany(x => x.Fuels)) originalResources.Add(f.Name);
+                    tankVolumeLiters = setups.Max(x => x.OriginalCapacityLiters); partVolumeLiters = 0;
+                    volumeProblem = "External import: capacity inferred from the largest supplied setup (no model measurement).";
+                    originalConfig = OriginalFuelConfig(definition, candidates, tanks);
+                    tab = 0; defaultChanged = false; externalImport = true; dropInConfig = true; ignoreUnsupported = false;
+                    verifiedCosmeticB9 = false; stock = imported == null; b9 = imported != null && imported.GetValue("name") == "ModuleB9PartSwitch";
+                    fs = imported != null && imported.GetValue("name") == "FSfuelSwitch"; ifs = imported != null && imported.GetValue("name") == "InterstellarFuelSwitch";
+                    patchName = configPartName + "-external-fuelSwitchPatch"; replaceExisting = false; choosing = false;
+                    preview = ""; previewSections.Clear();
+                    SetStatus("Imported " + setups.Count + " setups from external configuration.", false);
+                }
+                catch { RestoreEdit(old); throw; }
+            }
+            catch (Exception e) { SetStatus("Import failed: " + e.Message, true); }
+            finally { if (temp != null) try { File.Delete(temp); } catch (IOException) { } }
+        }
+        // Capture the relevant original blocks at import time, independent of subsequent edits.
+        static string OriginalFuelConfig(ConfigNode definition, ConfigNode[] candidates, ConfigNode[] tankDefs)
+        {
+            if (candidates.Length == 0)
+                return string.Join("\n", definition.GetNodes("RESOURCE").Select(NodeText).ToArray());
+
+            var blocks = new List<ConfigNode>(candidates);
+            var referencedTanks = new HashSet<string>(StringComparer.Ordinal);
+            foreach (ConfigNode module in candidates)
+            {
+                if (module.GetValue("name") != "ModuleB9PartSwitch") continue;
+                foreach (ConfigNode subtype in module.GetNodes("SUBTYPE"))
+                {
+                    string tank = subtype.GetValue("tankType");
+                    if (!string.IsNullOrEmpty(tank)) referencedTanks.Add(tank);
+                }
+            }
+            blocks.AddRange(tankDefs.Where(t => referencedTanks.Contains(t.GetValue("name"))).Distinct());
+            return string.Join("\n", blocks.Select(NodeText).ToArray());
+        }
+
+        static string NodeText(ConfigNode node)
+        {
+            var sb = new StringBuilder(); EmitNode(sb, node, ""); return sb.ToString();
+        }
+        void DrawPreview(bool comparison)
+        {
+            previewFormat = GUILayout.SelectionGrid(previewFormat, new[] { "All", "Stock", "B9", "Firespitter", "IFS" }, 5);
+            if (GUILayout.Button("Refresh preview")) Run(false);
+            DrawStatus();
+            string shown = preview;
+            if (previewFormat != 0 && !string.IsNullOrEmpty(preview) && !previewSections.TryGetValue(previewFormat, out shown)) shown = "No output for this format.";
+            if (!comparison)
+            {
+                previewScroll = GUILayout.BeginScrollView(previewScroll, GUILayout.ExpandHeight(true));
+                GUILayout.TextArea(shown ?? ""); GUILayout.EndScrollView(); return;
+            }
+            GUILayout.BeginHorizontal();
+            DrawDiffPane("Original", originalConfig, shown, false, ref originalScroll);
+            DrawDiffPane("Generated", shown, originalConfig, true, ref previewScroll);
+            GUILayout.EndHorizontal();
+            GUILayout.Label("Colored lines differ textually; this is not a simulated ModuleManager result.");
+        }
+        void DrawDiffPane(string title, string text, string other, bool added, ref Vector2 position)
+        {
+            var counts = (other ?? "").Split('\n').GroupBy(x => x.Trim()).ToDictionary(x => x.Key, x => x.Count());
+            GUILayout.BeginVertical(GUILayout.Width((rect.width - 40) / 2)); GUILayout.Label(title);
+            position = GUILayout.BeginScrollView(position, GUILayout.ExpandHeight(true));
+            var style = new GUIStyle(GUI.skin.label) { wordWrap = false };
+            foreach (string line in (text ?? "").Split('\n'))
+            {
+                string key = line.Trim(); int count; bool same = counts.TryGetValue(key, out count) && count > 0;
+                if (same) counts[key] = count - 1;
+                style.normal.textColor = same ? GUI.skin.label.normal.textColor : (added ? new Color(.45f, .85f, .45f) : new Color(1f, .65f, .25f));
+                GUILayout.Label((same ? "  " : added ? "+ " : "- ") + line.TrimEnd('\r'), style);
+            }
+            GUILayout.EndScrollView(); GUILayout.EndVertical();
+        }
         void DrawRatioPicker(int id)
         {
             GUILayout.Label("Select a mixture. Apply replaces the current setup's resources.");
@@ -1140,6 +1516,7 @@ namespace FuelSwitchConfigurator
 
         void Validate(bool save)
         {
+            if (externalImport && !dropInConfig) throw new Exception("External imports are drop-in only; select the installed part again to generate a replacement patch.");
             if(importProblem!="")throw new Exception(importProblem);
             if (replacementProblems.Count > 0) throw new Exception(string.Join("\n", replacementProblems.ToArray()));
             if (RestrictedEdit && imported != null && (setups.Count != originalSetupCount ||
@@ -1155,16 +1532,19 @@ namespace FuelSwitchConfigurator
             if (EditB9 && Number(imported, "baseVolume", 0) <= 0 && setups.Any(x => x.OriginalSubtype == null && x.Fuels.Count > 0))
                 throw new Exception("Cannot add a subtype to a B9 module with no positive baseVolume.");
             if(save && !dropInConfig && imported!=null&&!replaceExisting)throw new Exception("Confirm replacement of the imported fuel switcher.");
-            if(part.Modules.Cast<PartModule>().Any(m=>m.moduleName=="ModuleFuelTanks"))throw new Exception("Modular Fuel Tanks is not supported.");
-            if(imported==null&&part.Modules.Cast<PartModule>().Any(m=>IsSwitcher(m.moduleName) && !(verifiedCosmeticB9 && m.moduleName == "ModuleB9PartSwitch")))throw new Exception("Existing switcher could not be safely imported.");
+            if(!externalImport && part != null && part.Modules.Cast<PartModule>().Any(m=>m.moduleName=="ModuleFuelTanks"))throw new Exception("Modular Fuel Tanks is not supported.");
+            if(!externalImport && part != null && imported==null&&part.Modules.Cast<PartModule>().Any(m=>IsSwitcher(m.moduleName) && !(verifiedCosmeticB9 && m.moduleName == "ModuleB9PartSwitch")))throw new Exception("Existing switcher could not be safely imported.");
+            if (stock && !b9 && !fs && !ifs && (HasAdjustment(true) || HasAdjustment(false))) throw new Exception("Stock-only output cannot represent switcher mass/cost adjustments. Clear adjustments or select a switcher.");
             if (!stock && !b9 && !fs && !ifs) throw new Exception("Select at least one output format.");
-            if(!Safe(part.partInfo.name)||!Safe(configPartName))throw new Exception("Unsupported part name.");
+            if((!externalImport && (part == null || !Safe(part.partInfo.name))) || !Safe(configPartName))throw new Exception("Unsupported part name.");
             if (setups.Count == 0) throw new Exception("Add at least one setup.");
             if (!(tankVolumeLiters > 0)) throw new Exception("Cannot determine available part volume: " + volumeProblem);
             var names=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach(var s in setups)
             {
                 s.Name = s.Name.Trim();
+                if (!string.IsNullOrWhiteSpace(s.MassAdjustment)) Parse(s.MassAdjustment);
+                if (!string.IsNullOrWhiteSpace(s.CostAdjustment)) Parse(s.CostAdjustment);
                 if (!SafeSetupName(s.Name) || !names.Add(s.Name))
                     throw new Exception("Setup names must be nonempty and unique; use letters, numbers, spaces, underscores, hyphens or periods.");
                 if(s.Fuels.Count==0&&(fs||ifs))throw new Exception("Empty configurations currently supported only by B9.");
@@ -1183,6 +1563,7 @@ namespace FuelSwitchConfigurator
                 }
             }
         }
+        bool generatedThisEvent;
         void Run(bool save)
         {
             try
@@ -1191,6 +1572,7 @@ namespace FuelSwitchConfigurator
                 previewScroll = Vector2.zero;
                 Validate(save);
                 preview=Generate();
+                generatedThisEvent = true;
                 if (string.IsNullOrWhiteSpace(preview)) throw new Exception("No patch was generated. Check the selected output formats.");
                 SetStatus("Preview generated.", false);
                 if(save)
@@ -1225,6 +1607,7 @@ namespace FuelSwitchConfigurator
         string Generate()
         {
             var sb=new StringBuilder();
+            previewSections.Clear();
             string p=configPartName;
             string prefix="FSC_"+p.Replace('.','_').Replace('-','_');
             var resources=setups.SelectMany(s=>s.Fuels).Select(f=>f.Name).Concat(originalResources).Distinct().ToArray();
@@ -1235,8 +1618,11 @@ namespace FuelSwitchConfigurator
             if (RestrictedOutput && !EditB9)
             {
                 EmitRestrictedListSwitcher(sb, p);
+                previewSections[imported.GetValue("name") == "FSfuelSwitch" ? 3 : 4] = sb.ToString();
                 return sb.ToString();
             }
+            string sectionHeader = sb.ToString();
+            int sectionStart = sb.Length;
             if (EditB9)
             {
                 EmitExistingB9(sb, p, prefix);
@@ -1251,8 +1637,14 @@ namespace FuelSwitchConfigurator
                 }
             }
             if(b9 && !EditB9)Emit(sb,"B9PartSwitch","ModuleB9PartSwitch",p,prefix,resources);
+            if (b9) previewSections[2] = sectionHeader + sb.ToString(sectionStart, sb.Length - sectionStart);
+            sectionStart = sb.Length;
             if(fs)Emit(sb,"Firespitter"+(b9?",!B9PartSwitch":""),"FSfuelSwitch",p,prefix,resources);
+            if (fs) previewSections[3] = sectionHeader + sb.ToString(sectionStart, sb.Length - sectionStart);
+            sectionStart = sb.Length;
             if(ifs)Emit(sb,"InterstellarFuelSwitch"+(b9?",!B9PartSwitch":"")+(fs?",!Firespitter":""),"InterstellarFuelSwitch",p,prefix,resources);
+            if (ifs) previewSections[4] = sectionHeader + sb.ToString(sectionStart, sb.Length - sectionStart);
+            sectionStart = sb.Length;
             if (stock)
             {
                 var exclusions = new List<string>();
@@ -1260,6 +1652,7 @@ namespace FuelSwitchConfigurator
                 if (fs) exclusions.Add("!Firespitter");
                 if (ifs) exclusions.Add("!InterstellarFuelSwitch");
                 Emit(sb, string.Join(",", exclusions.ToArray()), null, p, prefix, resources);
+                previewSections[1] = sectionHeader + sb.ToString(sectionStart, sb.Length - sectionStart);
             }
             return sb.ToString();
         }
@@ -1350,25 +1743,7 @@ namespace FuelSwitchConfigurator
             {
                 sb.AppendLine("// Insert the following module inside PART (replacing the original fuel module).\nMODULE:NEEDS[B9PartSwitch]\n{");
                 EmitRawSettings(sb, imported, "    ", new string[0], new[] { "SUBTYPE" });
-                var usedNames = new HashSet<string>(imported.GetNodes("SUBTYPE").Select(x => x.GetValue("name")), StringComparer.OrdinalIgnoreCase);
-                foreach (Setup setup in setups)
-                {
-                    sb.AppendLine("    SUBTYPE\n    {");
-                    if (setup.OriginalSubtype != null)
-                    {
-                        EmitRawSettings(sb, setup.OriginalSubtype, "        ", new[] { "title", "tankType", "percentFilled" }, new string[0]);
-                    }
-                    else
-                    {
-                        string subtypeName = SetupId(setup.Name);
-                        while (!usedNames.Add(subtypeName)) subtypeName += "_new";
-                        sb.AppendLine("        name = " + subtypeName);
-                    }
-                    string title = setup.OriginalSubtype != null && setup.Name == setup.ImportedDisplayName
-                        ? setup.OriginalSubtype.GetValue("title") : setup.Name;
-                    if (!string.IsNullOrEmpty(title)) sb.AppendLine("        title = " + title);
-                    sb.AppendLine("        tankType = " + tankNames[setup] + "\n    }");
-                }
+                EmitOrderedB9Subtypes(sb, tankNames, "    ");
                 sb.AppendLine("}\n");
                 return;
             }
@@ -1377,30 +1752,32 @@ namespace FuelSwitchConfigurator
                 if (Safe(resource)) sb.AppendLine("    !RESOURCE[" + resource + "] {}");
             sb.AppendLine("    @" + selector + "\n    {");
             EmitPreservedSettings(sb, imported, "        ", new[] { "name" }, new[] { "SUBTYPE" });
-            foreach (Setup setup in setups.Where(x => x.OriginalIndex >= 0))
-            {
-                sb.AppendLine("        @SUBTYPE," + setup.OriginalIndex + "\n        {");
-                EmitPreservedSettings(sb, setup.OriginalSubtype, "            ",
-                    new[] { "name", "title", "tankType", "percentFilled" }, new string[0]);
-                if (!RestrictedOutput || setup.Name != setup.ImportedDisplayName)
-                    sb.AppendLine("            %title = " + setup.Name);
-                sb.AppendLine("            %tankType = " + tankNames[setup]);
-                sb.AppendLine("            !percentFilled = DELETE");
-                sb.AppendLine("        }");
-            }
-            // Delete in reverse index order so retained subtype indexes stay valid.
-            for (int i = imported.GetNodes("SUBTYPE").Length - 1; i >= 0; i--)
-                if (!setups.Any(x => x.OriginalIndex == i)) sb.AppendLine("        !SUBTYPE," + i + " {}");
-            var existingNames = new HashSet<string>(imported.GetNodes("SUBTYPE").Select(x => x.GetValue("name")), StringComparer.OrdinalIgnoreCase);
-            foreach (Setup setup in setups.Where(x => x.OriginalIndex < 0))
-            {
-                string subtypeName = SetupId(setup.Name);
-                while (!existingNames.Add(subtypeName)) subtypeName += "_new";
-                sb.AppendLine("        SUBTYPE\n        {\n            name = " + subtypeName + "\n            title = " + setup.Name + "\n            tankType = " + tankNames[setup] + "\n        }");
-            }
+            // Rebuild only the subtype list, preserving identities and all metadata.
+            sb.AppendLine("        !SUBTYPE,* {}");
+            EmitOrderedB9Subtypes(sb, tankNames, "        ");
             sb.AppendLine("    }\n}\n");
         }
 
+        void EmitOrderedB9Subtypes(StringBuilder sb, Dictionary<Setup, string> tankNames, string indent)
+        {
+            var names = new HashSet<string>(imported.GetNodes("SUBTYPE").Select(x => x.GetValue("name")), StringComparer.OrdinalIgnoreCase);
+            foreach (Setup setup in setups)
+            {
+                string inner = indent + "    ";
+                sb.AppendLine(indent + "SUBTYPE\n" + indent + "{");
+                if (setup.OriginalSubtype != null)
+                    EmitRawSettings(sb, setup.OriginalSubtype, inner, new[] { "name", "title", "tankType", "percentFilled", "addedMass", "addedCost" }.Concat(defaultChanged || setup.OriginalIndex < 0 ? new[] { "defaultSubtypePriority" } : new string[0]).ToArray(), new string[0]);
+                string name = setup.OriginalIndex >= 0 && setup.OriginalSubtype != null ? setup.OriginalSubtype.GetValue("name") : SetupId(setup.Name);
+                if (setup.OriginalIndex < 0) while (!names.Add(name)) name += "_new";
+                sb.AppendLine(inner + "name = " + name);
+                string title = setup.OriginalSubtype != null && setup.Name == setup.ImportedDisplayName ? setup.OriginalSubtype.GetValue("title") : setup.Name;
+                if (!string.IsNullOrEmpty(title)) sb.AppendLine(inner + "title = " + title);
+                sb.AppendLine(inner + "tankType = " + tankNames[setup]);
+                EmitB9MassCost(sb, setup, inner);
+                if (defaultChanged) sb.AppendLine(inner + "defaultSubtypePriority = " + (setup == setups[0] ? "1" : "0"));
+                sb.AppendLine(indent + "}");
+            }
+        }
         void EmitRestrictedListSwitcher(StringBuilder sb, string p)
         {
             string type = imported.GetValue("name");
@@ -1410,7 +1787,8 @@ namespace FuelSwitchConfigurator
             if (dropInConfig)
             {
                 sb.AppendLine("// Insert inside PART, replacing the original fuel module.\nMODULE:NEEDS[" + (type == "FSfuelSwitch" ? "Firespitter" : "InterstellarFuelSwitch") + "]\n{");
-                EmitRawSettings(sb, imported, "    ", new[] { "resourceAmounts", "initialResourceAmounts", labels }, new string[0]);
+                EmitRawSettings(sb, imported, "    ", new[] { "resourceAmounts", "initialResourceAmounts", labels, "tankMass", "tankCost", "basePartMass" }, new string[0]);
+                EmitListMassCost(sb, type, "    ");
                 sb.AppendLine("    resourceAmounts = " + string.Join(";", setups.Select(x => string.Join(",", x.Fuels.Select(f => f.Capacity).ToArray())).ToArray()));
                 sb.AppendLine("    initialResourceAmounts = " + string.Join(";", setups.Select(x => string.Join(",", x.Fuels.Select(Initial).ToArray())).ToArray()));
                 string[] rawLabels = Split(imported.GetValue(labels), ';');
@@ -1422,8 +1800,9 @@ namespace FuelSwitchConfigurator
             sb.AppendLine("    @MODULE[" + type + "]," + sourceIndex + "\n    {");
             EmitPreservedSettings(sb, imported, "        ",
                 setups.Any(x => x.Name != x.ImportedDisplayName)
-                    ? new[] { "name", "resourceAmounts", "initialResourceAmounts", labels }
-                    : new[] { "name", "resourceAmounts", "initialResourceAmounts" }, new string[0]);
+                    ? new[] { "name", "resourceAmounts", "initialResourceAmounts", labels, "tankMass", "tankCost", "basePartMass" }
+                    : new[] { "name", "resourceAmounts", "initialResourceAmounts", "tankMass", "tankCost", "basePartMass" }, new string[0]);
+            EmitListMassCost(sb, type, "        ", "%");
             sb.AppendLine("        %resourceAmounts = " + string.Join(";", setups.Select(x => string.Join(",", x.Fuels.Select(f => f.Capacity).ToArray())).ToArray()));
             sb.AppendLine("        %initialResourceAmounts = " + string.Join(";", setups.Select(x => string.Join(",", x.Fuels.Select(Initial).ToArray())).ToArray()));
             if (setups.Any(x => x.Name != x.ImportedDisplayName))
@@ -1448,37 +1827,64 @@ namespace FuelSwitchConfigurator
 
         double ConversionBaseMass()
         {
-            double value = Number(imported, "basePartMass", originalPartMass);
+            double value = imported == null ? originalPartMass : Number(imported, "basePartMass", originalPartMass);
             if (double.IsNaN(value) || double.IsInfinity(value)) throw new Exception("Original part mass is unavailable.");
             return value;
         }
 
-        void EmitB9MassCost(StringBuilder sb, Setup setup, string indent)
+        void LoadMassCost()
         {
-            double? mass = ImportedListNumber(setup, "tankMass");
-            double? cost = ImportedListNumber(setup, "tankCost");
-            if (mass.HasValue) sb.AppendLine(indent + "addedMass = " + Fmt(mass.Value - ConversionBaseMass()));
-            if (cost.HasValue)
+            foreach (var setup in setups)
             {
-                if (double.IsNaN(originalPartCost) || double.IsInfinity(originalPartCost))
-                    throw new Exception("Original part cost is unavailable.");
-                sb.AppendLine(indent + "addedCost = " + Fmt(cost.Value - originalPartCost));
+                try
+                {
+                    if (setup.OriginalSubtype != null)
+                    {
+                        if (setup.OriginalSubtype.HasValue("addedMass")) setup.MassAdjustment = Fmt(Number(setup.OriginalSubtype, "addedMass", 0));
+                        if (setup.OriginalSubtype.HasValue("addedCost")) setup.CostAdjustment = Fmt(Number(setup.OriginalSubtype, "addedCost", 0));
+                    }
+                    else
+                    {
+                        double? m = ImportedListNumber(setup, "tankMass"), c = ImportedListNumber(setup, "tankCost");
+                        if (m.HasValue) setup.MassAdjustment = Fmt(m.Value - ConversionBaseMass());
+                        if (c.HasValue)
+                        {
+                            if (double.IsNaN(originalPartCost)) throw new Exception("Original cost unavailable.");
+                            setup.CostAdjustment = Fmt(c.Value - originalPartCost);
+                        }
+                    }
+                }
+                catch (Exception e) { RestrictReplacement("Mass/cost for " + setup.Name + ": " + e.Message); }
             }
         }
-
-        void EmitListMassCost(StringBuilder sb, string module, string indent)
+        void EmitB9MassCost(StringBuilder sb, Setup setup, string indent)
         {
-            // When retaining the imported list switcher, keep the recognized mass and cost values.
-            // Newly created setups receive the baseline values, rather than inheriting another setup's values.
-            if (!HasListMassCost || imported.GetValue("name") != module) return;
-            foreach (string field in new[] { "tankMass", "tankCost" })
-            {
-                if (!imported.HasValue(field)) continue;
-                double fallback = field == "tankMass" ? ConversionBaseMass() : originalPartCost;
-                if (double.IsNaN(fallback) || double.IsInfinity(fallback)) throw new Exception("Original part baseline unavailable for " + field);
-                sb.AppendLine(indent + field + " = " + string.Join(";", setups.Select(x => Fmt(ImportedListNumber(x, field) ?? fallback)).ToArray()));
-            }
-            if (imported.HasValue("basePartMass")) sb.AppendLine(indent + "basePartMass = " + Fmt(ConversionBaseMass()));
+            if (!string.IsNullOrWhiteSpace(setup.MassAdjustment)) sb.AppendLine(indent + "addedMass = " + Fmt(Parse(setup.MassAdjustment)));
+            if (!string.IsNullOrWhiteSpace(setup.CostAdjustment)) sb.AppendLine(indent + "addedCost = " + Fmt(Parse(setup.CostAdjustment)));
+        }
+        double ListAdjustment(Setup x, bool mass)
+        {
+            string v = mass ? x.MassAdjustment : x.CostAdjustment;
+            double delta = string.IsNullOrWhiteSpace(v) ? 0 : Parse(v);
+            // B9 tank types also contribute per-volume mass/cost.
+            if (x.OriginalTank != null)
+                delta += Number(x.OriginalTank, mass ? "tankMass" : "tankCost", 0) * x.B9Volume;
+            double baseline = mass ? ConversionBaseMass() : originalPartCost;
+            if (double.IsNaN(baseline) || double.IsInfinity(baseline)) throw new Exception("Original part mass/cost unavailable.");
+            return baseline + delta;
+        }
+        bool HasAdjustment(bool mass)
+        {
+            return setups.Any(x => !string.IsNullOrWhiteSpace(mass ? x.MassAdjustment : x.CostAdjustment) ||
+                (x.OriginalTank != null && Number(x.OriginalTank, mass ? "tankMass" : "tankCost", 0) != 0));
+        }
+        void EmitListMassCost(StringBuilder sb, string module, string indent, string op = "")
+        {
+            if (HasAdjustment(true)) sb.AppendLine(indent + op + "tankMass = " + string.Join(";", setups.Select(x => Fmt(ListAdjustment(x, true))).ToArray()));
+            else if (op != "" && imported.HasValue("tankMass")) sb.AppendLine(indent + "!tankMass = DELETE");
+            if (HasAdjustment(false)) sb.AppendLine(indent + op + "tankCost = " + string.Join(";", setups.Select(x => Fmt(ListAdjustment(x, false))).ToArray()));
+            else if (op != "" && imported.HasValue("tankCost")) sb.AppendLine(indent + "!tankCost = DELETE");
+            if (imported != null && imported.HasValue("basePartMass")) sb.AppendLine(indent + op + "basePartMass = " + Fmt(ConversionBaseMass()));
         }
 
         void Emit(StringBuilder sb, string needs, string module, string p, string prefix, string[] resources)
@@ -1531,6 +1937,7 @@ namespace FuelSwitchConfigurator
                                 sb.AppendLine(inner + "    percentFilled = " + Fmt(fill));
                         }
                         EmitB9MassCost(sb, setup, inner + "    ");
+                        sb.AppendLine(inner + "    defaultSubtypePriority = " + (setup == setups[0] ? "1" : "0"));
                         sb.AppendLine(inner + "}");
                     }
                 }
@@ -1541,7 +1948,23 @@ namespace FuelSwitchConfigurator
                     sb.AppendLine(inner + "resourceAmounts = " + string.Join(";", setups.Select(x => string.Join(",", x.Fuels.Select(f => f.Capacity).ToArray())).ToArray()));
                     sb.AppendLine(inner + "initialResourceAmounts = " + string.Join(";", setups.Select(x => string.Join(",", x.Fuels.Select(Initial).ToArray())).ToArray()));
                     EmitListMassCost(sb, module, inner);
-                    sb.AppendLine(inner + "availableInEditor = true\n" + inner + "availableInFlight = false");
+                    bool sameList = imported != null && imported.GetValue("name") == module && !ignoreUnsupported;
+                    if (sameList)
+                    {
+                        foreach (string field in new[] { "displayCurrentTankCost", "displayTankCost" })
+                            foreach (string value in imported.GetValues(field)) sb.AppendLine(inner + field + " = " + value);
+                        foreach (string field in new[] { "tankResourceMassDivider", "resourceMassDivider", "tankTechReq", "tankTechReqs" })
+                        {
+                            if (!imported.HasValue(field)) continue;
+                            string[] values = Split(imported.GetValue(field), ';');
+                            if (values.Length == 1) sb.AppendLine(inner + field + " = " + values[0]);
+                            else if (values.Length == originalSetupCount)
+                                sb.AppendLine(inner + field + " = " + string.Join(";", setups.Select(x => x.MetadataIndex >= 0 ? values[x.MetadataIndex] : "0").ToArray()));
+                            else throw new Exception("Unsupported list length for " + field);
+                        }
+                    }
+                    sb.AppendLine(inner + "availableInEditor = " + (sameList && imported.HasValue("availableInEditor") ? imported.GetValue("availableInEditor") : "true"));
+                    sb.AppendLine(inner + "availableInFlight = " + (sameList && imported.HasValue("availableInFlight") ? imported.GetValue("availableInFlight") : "false"));
                 }
                 sb.AppendLine(indent + "}");
             }

@@ -118,3 +118,28 @@ New configurations for parts without an imported fuel switcher start with no res
 ## Changes (0.1.2.25)
 
 - Convert Firespitter and Interstellar initialResourceAmounts to B9 percentFilled using initial amount divided by resource capacity times 100. Preserve per-resource fill percentages, including mixed fills, and emit a subtype percentFilled when all resources share the same percentage. Both patch and drop-in output use the edited percentages. Correct B9 import precedence to resource, subtype, tank type, then 100%.
+
+## Changes (0.1.2.26)
+
+- Add per-setup signed mass and cost adjustment fields. Preserve B9 subtype offsets and tank-type coefficients, and translate between B9 and list switchers using the previously requested baseline convention (list tankMass minus basePartMass or original PART mass; tankCost minus original PART cost; reverse conversion adds the baseline). B9 tank-type contributions are included at nominal volume when converting to a list switcher. Dynamic mass/cost formulas and linked capacity adjustments are not translated; existing restrictions apply. Stock fallback remains resource-only.
+- Duplicate setups with independent resource lists, capacity/fill values, mass/cost and imported metadata; retain original subtype identifiers for existing entries and allocate distinct identifiers for copies. Add Up, Down and Set as default; the selected default moves to the first position for stock and list output, and B9 emits explicit default priority after a reorder or default change. Original B9 priority is retained otherwise. Restricted imports still lock structural changes unless Ignore unsupported settings is enabled. Reordering list switchers may affect saved craft indices.
+- Add Fill all and Empty all for the selected setup. Add Undo/Redo for editable state including resource pickers, ratio application, mass/cost edits, setup operations, output toggles and external imports. Retain up to 100 undo states; selecting a craft part starts a new history. Undo does not reverse filesystem writes or clipboard operations.
+- Import a plain PART, stock RESOURCE blocks or one resource-switching MODULE from a specified CFG path or the clipboard, optionally including B9 tank definitions. A craft part is not required. Use imported capacities rather than geometry when no model is supplied. External imports are drop-in only; ModuleManager patch operations and ambiguous or incomplete imports are not supported. Resource definitions must be available for generation.
+- Add All/Stock/B9/Firespitter/IFS preview filtering and side-by-side original/generated text comparison with colored unmatched lines. This is a textual comparison, not an evaluation of ModuleManager patches. Saving and copying always regenerate and use the full selected output, not the filtered pane.
+- README remains unchanged. Offline static checks and arithmetic checks only; compile and in-game validation remain outstanding.
+
+## Changes (0.1.2.27)
+
+- Split the main editor into Part, Switchers, Preview, Comparison and Generate tabs. Part contains the part selector, skin, external import, output modes, switcher toggles and import warnings. Switchers contains the existing setup and resource editing tools. Undo/Redo are available on both editing tabs.
+- Generate the configuration automatically on entering Preview or Comparison; retain format filters and a manual Refresh preview button. Comparison is now a dedicated side-by-side pane.
+- Move save and clipboard actions to Generate, retaining replacement confirmation and complete unfiltered output. Close is accessible on every tab. Other tabs require a selected part or external configuration; navigation is disabled during modal resource/ratio selection. Tab transitions occur on the next IMGUI Layout event.
+- README unchanged. Compile and in-game layout validation remain outstanding.
+
+## Changes (0.1.2.28)
+
+- Limit the original side of the Comparison pane to resource-switching modules and their referenced B9 tank definitions, or stock RESOURCE nodes when no fuel switcher exists. Exclude unrelated part fields, models, and independent cosmetic or other modules. Apply the same selection to craft-part, file and clipboard imports. Keep the original snapshot independent of setup edits and output filtering. Generated preview, saving and clipboard output are unchanged.
+
+
+## Changes (0.1.2.29)
+
+- Add a Clear button beside Close on all main window tabs. Reset the current editing session to the Part tab, discarding selection, imported configuration, setups, warnings, previews and undo/redo history. Restore default output options. Closing via the window or toolbar performs the same reset. Preserve skin preference, window positions, saved files and system clipboard. Clear is deferred to the next IMGUI Layout event; the editor selection-click release guard remains intact.

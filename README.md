@@ -7,7 +7,7 @@ FuelSwitchConfigurator is a KSP editor tool for creating, importing, editing, an
 - Firespitter
 - Interstellar Fuel Switch
 
-It can generate patches even when no fuel-switching mod is currently installed.  It can also be used to convert from one fuel switcher config to another, as long as all options are supported
+It can generate patches even when no fuel-switching mod is currently installed.
 
 ---
 
@@ -18,7 +18,6 @@ Install the following dependencies:
 - ModuleManager
 - ToolbarController
 - ClickThroughBlocker
-- SpaceTuxLibrary
 
 Then copy:
 
