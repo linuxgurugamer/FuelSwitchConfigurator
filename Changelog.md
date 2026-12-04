@@ -143,3 +143,48 @@ New configurations for parts without an imported fuel switcher start with no res
 ## Changes (0.1.2.29)
 
 - Add a Clear button beside Close on all main window tabs. Reset the current editing session to the Part tab, discarding selection, imported configuration, setups, warnings, previews and undo/redo history. Restore default output options. Closing via the window or toolbar performs the same reset. Preserve skin preference, window positions, saved files and system clipboard. Clear is deferred to the next IMGUI Layout event; the editor selection-click release guard remains intact.
+
+
+## Changes (0.1.2.30)
+
+- Added Generated configs window for listing, loading, editing, copying and deleting CFG files in GameData/FuelSwitchConfigurator/Generated.
+- Delete requires confirmation; raw text edits must be saved or discarded before closing the browser. File changes on disk are checked before overwriting.
+- New saved patches include a versioned, checksum-bound editor snapshot in comments, allowing visual setup editing without reapplying ModuleManager. Legacy or manually edited patches remain editable as raw CFG text.
+- The existing independent EngineRatioScanner project/version is unchanged. Restart KSP after saving or deleting patches.
+
+## Changes (0.1.2.31)
+
+- Move Generated configs to the main window top tab bar; it opens the existing separate configuration browser even without a selected part.
+- Add Generated patches and Drop-in exports folder tabs, supporting CFG preview, text editing, copying, saving and confirmed deletion in both directories.
+- Preview the selected file immediately in the right pane; Load for editing enables changes. Switching files or folders is blocked while edits are unsaved. Visual setup restoration remains limited to compatible saved patch snapshots.
+
+## Changes (0.1.2.32)
+
+- Rename the Generated configs top-bar button to Load...; browser behavior is unchanged.
+
+## Changes (0.1.2.33)
+
+- Move the Load... browser button immediately after Part in the top tab bar. Browser functionality is unchanged.
+
+## Changes (0.1.2.34)
+
+- Ask for confirmation in a modal overwrite popup before saving over an existing generated patch, drop-in export or browser-edited CFG. Cancel leaves the file unchanged. Retain external-change checks and reject conflicting patches for other parts. New files are saved without confirmation.
+
+## Changes (0.1.2.35)
+
+- Add resource ratio locking, Fill available volume and a positive capacity multiplier to the Switchers pane. Scaling changes maximum capacities proportionally without changing fills; locked edits clamp proportionally, and oversized multipliers are rejected.
+- Add configurable mesh utilization (80% default) and a manual tank limit in liters with Auto reset. Original/imported capacities remain the automatic cap; imported nominal B9 volumes and linked adjustments are preserved. Manual limits apply to all setups; reducing a limit requires correcting oversized setups before export.
+- Display nominal dry mass, wet mass at current fills and contained resource cost using registered resource density and unit cost. External imports without known base mass display N/A; dynamic switcher adjustments are not simulated.
+- Include new applied volume settings and ratio lock in undo/redo and saved editor snapshots; retain support for version 1 snapshots.
+
+## Changes (0.1.2.36)
+
+- Add optional individual 0–100% fill sliders with one-decimal display; retain original values unless edited. Persist fill and capacity display preferences.
+- Switch capacity fields between resource units and liters using each resource’s volume per unit; maintain internal units and existing capacity/ratio validation.
+- Copy the resource list, capacities and fills from another setup into the selected setup, preserving destination metadata. Reject oversized or invalid copies atomically. Restricted imports allow copies only when resource names and order match. Resource copies and slider edits participate in undo/redo.
+
+## Changes (0.1.2.37)
+
+- Add a Presets tab available with or without a selected part. Save individual setups or ordered groups, assign categories, filter and preview the library, and generate presets from scanner mixtures without needing a tank.
+- Store normalized resource-unit ratios and fill percentages, not absolute capacities or part-specific mass/cost/switcher metadata. Applying a single preset replaces only the target resources; adding a preset or group creates uniquely named setups in order. Scale each nonempty setup to the destination's usable volume using current resource definitions, including manual limits and applicable imported limits. Reject missing resources, invalid ratios and restricted structural changes before mutating setups. Applications and additions support undo/redo.
+- Persist the library in GameData/FuelSwitchConfigurator/PluginData/FuelPresets.json. Import/export individual entries or the full library as versioned JSON in the KSP-root FuelSwitchConfiguratorPresets folder, with clipboard sharing. Imports merge and suffix duplicate names in the same category. Use atomic writes, external-change detection and the existing overwrite confirmation for share files.

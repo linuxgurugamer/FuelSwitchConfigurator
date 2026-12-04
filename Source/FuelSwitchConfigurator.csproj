@@ -47,7 +47,6 @@
     <Reference Include="EngineRatioScanner">
       <HintPath>$(KSPDIR)\GameData\SpaceTuxLibrary\Plugins\EngineRatioScanner.dll</HintPath>
     </Reference>
-
     <Reference Include="ToolbarController">
       <HintPath>$(KSPDIR)\GameData\001_ToolbarControl\Plugins\ToolbarControl.dll</HintPath>
       <Private>False</Private>
@@ -62,6 +61,7 @@
     </Compile>
     <Compile Include="FuelSwitchConfigurator.cs" />
     <Compile Include="InstallChecker.cs" />
+    <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="AssemblyVersion.tt">
