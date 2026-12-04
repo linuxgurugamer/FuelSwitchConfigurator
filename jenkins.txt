@@ -31,7 +31,6 @@
 1:FuelSwitchConfigurator, FuelSwitchConfigurator.version
 
 # 2:PROJNAME, PROJFILE, VERSIONFILE, PLUGINSFOLDER
-2:EngineRatioScanner,EngineRatioScanner/EngineRatioScanner.csproj,FuelSwitchConfigurator.version,GameData/FuelSwitchConfigurator/Plugins
 2:FuelSwitchConfigurator,Source/FuelSwitchConfigurator.csproj,FuelSwitchConfigurator.version,GameData/FuelSwitchConfigurator/Plugins
 
 # 3:SOURCEFILE, DESTDIR

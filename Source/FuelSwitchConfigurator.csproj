@@ -44,18 +44,15 @@
     <Reference Include="KSP_Log">
       <HintPath>$(KSPDIR)\GameData\SpaceTuxLibrary\Plugins\KSP_Log.dll</HintPath>
     </Reference>
+    <Reference Include="EngineRatioScanner">
+      <HintPath>$(KSPDIR)\GameData\SpaceTuxLibrary\Plugins\EngineRatioScanner.dll</HintPath>
+    </Reference>
+
     <Reference Include="ToolbarController">
       <HintPath>$(KSPDIR)\GameData\001_ToolbarControl\Plugins\ToolbarControl.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="System" />
-  </ItemGroup>
-  <ItemGroup>
-    <ProjectReference Include="..\EngineRatioScanner\EngineRatioScanner.csproj">
-      <Project>{A1E2255B-3349-4DD0-8F8A-DF17513CD8A1}</Project>
-      <Name>EngineRatioScanner</Name>
-      <Private>True</Private>
-    </ProjectReference>
   </ItemGroup>
   <ItemGroup>
     <Compile Include="AssemblyVersion.cs">
