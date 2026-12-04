@@ -1,34 +1,27 @@
 # FuelSwitchConfigurator
 
+# FuelSwitchConfigurator
+
 ## Table of Contents
 
-- ##requirements
-- #features
-  - #editor
-  - #supported-outputs
-  - #setup-management
-  - #resource-management
-- #generating-patches
-  - #switcher-priority
-- #tank-capacity-calculation
-  - #capacity-rules
-  - #resource-volume-assumptions
-  - #notes
-  - #b9-output
-- #importing-existing-switchers
-  - #supported
-  - #blocked-conversions
-  - #replacing-a-generated-patch
-- #apply-tank-ratio
-- #misc-notes
-FuelSwitchConfigurator is a KSP editor tool for creating, importing, editing, and exporting fuel-switching configurations for:
-
-- Stock resources
-- B9 Part Switch
-- Firespitter
-- Interstellar Fuel Switch
-
-It can generate patches even when no fuel-switching mod is currently installed.
+- [Requirements](#requirements)
+- [Features](#features)
+  - [Editor](#editor)
+  - [Supported Outputs](#supported-outputs)
+  - [Setup Management](#setup-management)
+  - [Resource Management](#resource-management)
+- [Generating Patches](#generating-patches)
+  - [Switcher Priority](#switcher-priority)
+- [Tank Capacity Calculation](#tank-capacity-calculation)
+  - [Capacity Rules](#capacity-rules)
+  - [Resource Volume Assumptions](#resource-volume-assumptions)
+  - [Notes](#notes)
+  - [B9 Output](#b9-output)
+- [Importing Existing Switchers](#importing-existing-switchers)
+  - [Supported](#supported)
+  - [Blocked Conversions](#blocked-conversions)
+  - [Replacing a Generated Patch](#replacing-a-generated-patch)
+- [Apply Tank Ratio](#apply-tank-ratio)
 
 ---
 
