@@ -1,10 +1,10 @@
 """Offline structural checks for session clearing; runtime testing requires KSP."""
 import unittest
 from pathlib import Path
-S = (Path(__file__).resolve().parents[1] / 'Source/FuelSwitchConfigurator.cs').read_text()
+from source_layout import S, section
 class ClearSession(unittest.TestCase):
     def test_reset(self):
-        clear = S.split('void ClearConfiguration()',1)[1].split('void HideWindow()',1)[0]
+        clear = section('void ClearConfiguration()')
         for token in ('part = null', 'imported = null', 'externalImport = false', 'setups.Clear()', 'previewSections.Clear()', 'undo.Clear(); redo.Clear()', 'historyRestored = true', 'activePane = requestedPane = EditorPane.Part', 'RefreshEditorLock()', 'pickingResources = pickingRatio = false', 'replacementProblems.Clear()', 'SetStatus("", false)'):
             self.assertIn(token, clear)
         for token in ('PlayerPrefs', 'File.Delete', 'systemCopyBuffer', 'consumeSelectionClick = false'):

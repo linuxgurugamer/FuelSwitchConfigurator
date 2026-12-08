@@ -1,7 +1,7 @@
 """Offline structural and arithmetic checks for display preferences and resource copying."""
 import unittest
 from pathlib import Path
-S = (Path(__file__).resolve().parents[1] / 'Source/FuelSwitchConfigurator.cs').read_text()
+from source_layout import S, section
 
 class ResourceDisplayCopy(unittest.TestCase):
     def test_units_display_boundary(self):
@@ -15,7 +15,7 @@ class ResourceDisplayCopy(unittest.TestCase):
         self.assertIn('if (next != before) fuel.Fill = Fmt(Math.Round((double)next, 1))', S)
         self.assertIn('requestedFillSliders = requestedDisplayLiters = null', S)
     def test_copy_only_changes_resources_and_checks_before_commit(self):
-        method = S.split('void CopySetupResources(Setup source, Setup target)')[1].split('void DrawCopyResources')[0]
+        method = section('void CopySetupResources(Setup source, Setup target)')
         self.assertIn('new Fuel(fuel.Name, fuel.Capacity, fuel.Fill)', method)
         self.assertIn('SequenceEqual(source.Fuels.Select(f => f.Name))', method)
         self.assertLess(method.index('UsedVolume(proposed) > limit'), method.index('target.Fuels = proposed.Fuels'))

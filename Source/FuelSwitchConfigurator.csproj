@@ -60,6 +60,11 @@
       <DependentUpon>AssemblyVersion.tt</DependentUpon>
     </Compile>
     <Compile Include="FuelSwitchConfigurator.cs" />
+    <Compile Include="EditorUi.cs" />
+    <Compile Include="VolumeMath.cs" />
+    <Compile Include="ConfigEmitter.cs" />
+    <Compile Include="SnapshotSerializer.cs" />
+    <Compile Include="PresetManager.cs" />
     <Compile Include="InstallChecker.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
@@ -72,6 +77,14 @@
   <ItemGroup>
     <Service Include="{508349B6-6B84-4DF5-91F0-309BEEBAD82D}" />
   </ItemGroup>
+  <!-- Fail early with a useful message if a refactored source file was not copied. -->
+  <Target Name="VerifyRefactoredSources" BeforeTargets="CoreCompile">
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)\EditorUi.cs')" Text="Missing EditorUi.cs. Extract the complete FuelSwitchConfigurator source archive, including the updated project file." />
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)\ConfigEmitter.cs')" Text="Missing ConfigEmitter.cs. Extract the complete FuelSwitchConfigurator source archive, including the updated project file." />
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)\SnapshotSerializer.cs')" Text="Missing SnapshotSerializer.cs. Extract the complete FuelSwitchConfigurator source archive, including the updated project file." />
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)\PresetManager.cs')" Text="Missing PresetManager.cs. Extract the complete FuelSwitchConfigurator source archive, including the updated project file." />
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)\VolumeMath.cs')" Text="Missing VolumeMath.cs. Extract the complete FuelSwitchConfigurator source archive, including the updated project file." />
+  </Target>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
   <PropertyGroup>
     <PreBuildEvent>

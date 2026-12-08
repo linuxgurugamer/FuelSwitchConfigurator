@@ -1,8 +1,7 @@
 """Offline checks for overwrite routing; modal behavior requires Unity testing."""
 import unittest
 from pathlib import Path
-S = (Path(__file__).resolve().parents[1]/'Source/FuelSwitchConfigurator.cs').read_text()
-def section(a,b): return S.split(a,1)[1].split(b,1)[0]
+from source_layout import S, section
 class Overwrite(unittest.TestCase):
     def test_new_file_and_existing_file(self):
         s = section('void SaveNewOrConfirm(', 'void SaveGeneratedText(')
@@ -13,7 +12,7 @@ class Overwrite(unittest.TestCase):
     def test_all_save_routes(self):
         s = section('void Run(bool save)', 'string Generate()')
         self.assertIn('SaveNewOrConfirm(path, preview,',s)
-        self.assertIn('SaveNewOrConfirm(path, BuildSavedPatch(preview),',s)
+        self.assertIn('SaveNewOrConfirm(path, BuildSavedPatch(preview, CaptureEdit()),',s)
         self.assertIn('RequestOverwrite(path, () =>',s)
         self.assertIn('RequestOverwrite(path, () =>',section('void SaveGeneratedText()', 'void DeleteGeneratedFile()'))
     def test_cancel_and_modal(self):

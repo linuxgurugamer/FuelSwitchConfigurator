@@ -5,12 +5,12 @@ from pathlib import Path
 from decimal import Decimal as D
 
 ROOT = Path(__file__).resolve().parents[1]
-S = (ROOT / 'Source/FuelSwitchConfigurator.cs').read_text()
+from source_layout import S, section
 
 class EditorFeatures(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(json.loads((ROOT/'FuelSwitchConfigurator.version').read_text())['VERSION']['BUILD'], 37)
-        self.assertIn('0.1.2.37', (ROOT/'Source/AssemblyVersion.cs').read_text())
+        self.assertEqual(json.loads((ROOT/'FuelSwitchConfigurator.version').read_text())['VERSION']['BUILD'], 42)
+        self.assertIn('0.1.2.42', (ROOT/'Source/AssemblyVersion.cs').read_text())
         self.assertIn('1.1.0.0', (ROOT/'EngineRatioScanner/AssemblyVersion.cs').read_text(encoding='utf-8-sig'))
         self.assertIn('Changes (0.1.2.26)', (ROOT/'Changelog.md').read_text())
     def test_mass_cost_convention(self):
@@ -45,7 +45,7 @@ class EditorFeatures(unittest.TestCase):
         self.assertIn('previewSections.TryGetValue(previewFormat, out shown)',S)
         self.assertIn('DrawDiffPane("Original"',S)
         self.assertIn('GUIUtility.systemCopyBuffer = preview;',S)
-        self.assertIn('SaveNewOrConfirm(path, BuildSavedPatch(preview),',S)
+        self.assertIn('SaveNewOrConfirm(path, BuildSavedPatch(preview, CaptureEdit()),',S)
         self.assertIn('!SUBTYPE,* {}', S)
 
 if __name__ == '__main__': unittest.main()

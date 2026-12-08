@@ -1,8 +1,7 @@
 """Offline structural regression checks; IMGUI behavior needs KSP testing."""
 import unittest
 from pathlib import Path
-S = (Path(__file__).resolve().parents[1]/'Source/FuelSwitchConfigurator.cs').read_text()
-def section(a,b): return S.split(a,1)[1].split(b,1)[0]
+from source_layout import S, section
 class BrowserFolders(unittest.TestCase):
     def test_tab_launcher(self):
         self.assertIn('"Load...", GUI.skin.button',section('void Draw(int id)','void DrawHistory('))

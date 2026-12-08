@@ -1,9 +1,7 @@
 """Structural checks for tab routing; KSP runtime layout requires manual testing."""
 import unittest
 from pathlib import Path
-S=(Path(__file__).resolve().parents[1]/'Source/FuelSwitchConfigurator.cs').read_text()
-def section(start,end):
-    return S[S.index(start):S.index(end,S.index(start)+len(start))]
+from source_layout import S, section
 class Tabs(unittest.TestCase):
     def test_navigation(self):
         draw=section('void Draw(int id)','void DrawHistory(')

@@ -4,10 +4,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-S = (ROOT / 'Source/FuelSwitchConfigurator.cs').read_text()
+from source_layout import S, section
 
-def section(a, b):
-    return S.split(a, 1)[1].split(b, 1)[0]
 
 class GeneratedBrowser(unittest.TestCase):
     def test_listing_and_path_scope(self):
@@ -47,7 +45,8 @@ class GeneratedBrowser(unittest.TestCase):
     def test_saved_editor_snapshot(self):
         self.assertIn('FSC_EDITOR_STATE_V1', S)
         self.assertIn('PatchHash(payload)', S)
-        self.assertIn('EncodeSnapshot(CaptureEdit())', S)
+        self.assertIn('EncodeSnapshot(state)', S)
+        self.assertIn('BuildSavedPatch(preview, CaptureEdit())', S)
         self.assertIn('state.GeneratedPath = full; state.GeneratedOriginal = text;', S)
         self.assertIn('Validate(false);', section('void OpenGeneratedInEditor(', 'void ProcessGeneratedBrowser('))
         self.assertIn('Snapshot does not reproduce this patch.', S)
@@ -57,8 +56,8 @@ class GeneratedBrowser(unittest.TestCase):
 
     def test_versions(self):
         for name in ('FuelSwitchConfigurator.version', 'GameData/FuelSwitchConfigurator/FuelSwitchConfigurator.version'):
-            self.assertEqual(json.loads((ROOT / name).read_text())['VERSION']['BUILD'], 37)
-        self.assertIn('0.1.2.37', (ROOT / 'Source/AssemblyVersion.cs').read_text())
+            self.assertEqual(json.loads((ROOT / name).read_text())['VERSION']['BUILD'], 42)
+        self.assertIn('0.1.2.42', (ROOT / 'Source/AssemblyVersion.cs').read_text())
         self.assertIn('Changes (0.1.2.30)', (ROOT / 'Changelog.md').read_text())
 
 if __name__ == '__main__': unittest.main()

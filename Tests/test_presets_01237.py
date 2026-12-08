@@ -1,8 +1,7 @@
 """Offline structural and arithmetic checks; actual Unity serialization/GUI require KSP."""
 import unittest
 from pathlib import Path
-S=(Path(__file__).resolve().parents[1]/'Source/FuelSwitchConfigurator.cs').read_text()
-def section(a,b): return S.split(a,1)[1].split(b,1)[0]
+from source_layout import S, section
 class Presets(unittest.TestCase):
     def test_tab_and_controls(self):
         self.assertIn('case EditorPane.Presets: DrawPresetsPane();',S)

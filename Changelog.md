@@ -188,3 +188,27 @@ New configurations for parts without an imported fuel switcher start with no res
 - Add a Presets tab available with or without a selected part. Save individual setups or ordered groups, assign categories, filter and preview the library, and generate presets from scanner mixtures without needing a tank.
 - Store normalized resource-unit ratios and fill percentages, not absolute capacities or part-specific mass/cost/switcher metadata. Applying a single preset replaces only the target resources; adding a preset or group creates uniquely named setups in order. Scale each nonempty setup to the destination's usable volume using current resource definitions, including manual limits and applicable imported limits. Reject missing resources, invalid ratios and restricted structural changes before mutating setups. Applications and additions support undo/redo.
 - Persist the library in GameData/FuelSwitchConfigurator/PluginData/FuelPresets.json. Import/export individual entries or the full library as versioned JSON in the KSP-root FuelSwitchConfiguratorPresets folder, with clipboard sharing. Imports merge and suffix duplicate names in the same category. Use atomic writes, external-change detection and the existing overwrite confirmation for share files.
+
+## Changes (0.1.2.38)
+
+- Explain unavailable dry/wet mass directly below the mass summary using the existing amber warning style, including missing base mass and invalid adjustments. Avoid throwing from the summary while a resource capacity is incomplete or invalid. Export validation remains unchanged.
+- Deep-copy incoming presets, including their setups and resources, before resolving duplicate names. Successful and failed imports leave caller-owned presets unchanged; retain existing atomic library writes and selection-after-commit behavior.
+
+## Changes (0.1.2.39)
+
+- Rename the edit snapshot field to OriginalConfigText to distinguish it from the live editor field. Preserve the binary snapshot layout.
+- Allocate new B9 subtype identities with bounded, case-insensitive numbered suffixes; reserve all original identities. Emit an explicit priority for new subtypes, below retained imported priorities where representable, unless the default is deliberately changed. Preserve existing subtype priorities otherwise. Older saved patches whose generated text changes may require text editing or re-import.
+
+## Changes (0.1.2.40)
+
+- Refactor EditorWindow into five dedicated components in separate source files: EditorUi (IMGUI rendering), ConfigEmitter (ModuleManager and drop-in CFG emission), SnapshotSerializer (versioned binary snapshots and hashed CFG envelope), PresetManager (preset library and sharing), and VolumeMath (resource volumes, geometry, limits and allocation). Keep the Unity lifecycle, edit history, file operations and shared session state in EditorWindow.
+- Move mixture, preset and resource-picker capacity allocation into VolumeMath. Preserve the existing arithmetic, validation, rollback behavior, patch text and snapshot/preset formats. Keep queued preset actions and volume-cache rollback within their respective components.
+- Update the project file and offline source regression tests for the new class boundaries. No intended user-facing behavior changes.
+
+## Changes (0.1.2.41)
+
+- Add a pre-compilation check for all five extracted editor source files, with a diagnostic for incomplete source updates. Document the requirement to replace/reload the project file when upgrading from a pre-refactor checkout. No runtime code changes.
+
+## Changes (0.1.2.42)
+
+- Fix three invalid FuelPreset object initializers introduced during the class extraction: initialize the preset setups member instead of qualifying it with editor. Resolves CS0747, CS0120 and CS0191 in PresetManager.

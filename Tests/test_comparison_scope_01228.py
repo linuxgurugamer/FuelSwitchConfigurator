@@ -1,7 +1,7 @@
 """Offline structural checks for original comparison scope."""
 import unittest
 from pathlib import Path
-S = (Path(__file__).resolve().parents[1] / 'Source/FuelSwitchConfigurator.cs').read_text()
+from source_layout import S, section
 
 class ComparisonScope(unittest.TestCase):
     def test_both_import_paths(self):
@@ -10,7 +10,7 @@ class ComparisonScope(unittest.TestCase):
         self.assertNotIn('originalConfig = NodeText(parts[0])', S)
         self.assertNotIn('originalConfig = NodeText(definition)', S)
     def test_relevant_blocks_only(self):
-        helper = S.split('static string OriginalFuelConfig(', 1)[1].split('static string NodeText(', 1)[0]
+        helper = section('static string OriginalFuelConfig(')
         self.assertIn('definition.GetNodes("RESOURCE")', helper)
         self.assertIn('new List<ConfigNode>(candidates)', helper)
         self.assertIn('referencedTanks.Contains(t.GetValue("name"))', helper)

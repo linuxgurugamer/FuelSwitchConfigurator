@@ -1,6 +1,6 @@
 import unittest
 from pathlib import Path
-S = (Path(__file__).resolve().parents[1] / 'Source/FuelSwitchConfigurator.cs').read_text()
+from source_layout import S, section
 
 class TankEditing(unittest.TestCase):
     def test_scaling_wiring(self):
@@ -10,7 +10,7 @@ class TankEditing(unittest.TestCase):
         for text in ('if (manualVolume > 0) return manualVolume;', 'partVolumeLiters * utilization', 'Math.Min(estimate, originalVolumeCap)', 'Fmt(Parse(f.Capacity) / EffectiveTankVolume)', 'Fmt(EffectiveTankVolume)', 'DefaultUtilization = 0.8'):
             self.assertIn(text, S)
     def test_mass_cost_wiring(self):
-        for text in ('amount = Parse(fuel.Capacity) * amount / 100', 'resourceMass += amount * definition.density', 'resourceCost += amount * definition.unitCost', 'dry + resourceMass'):
+        for text in ('amount = capacity * (amount / 100)', 'resourceMass += amount * definition.density', 'resourceCost += amount * definition.unitCost', 'dry + resourceMass'):
             self.assertIn(text, S)
     def test_history_and_snapshot(self):
         for text in ('ManualVolume = manualVolume', 'manualVolume = state.ManualVolume', 'w.Write(s.ManualVolume)', 's.ManualVolume = r.ReadDouble()', 'version != 1 && version != 2'):
